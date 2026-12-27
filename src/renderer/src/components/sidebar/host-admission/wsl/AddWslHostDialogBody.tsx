@@ -4,10 +4,11 @@ import { canAddWslDistro, wslHostAddRequest } from './wsl-host-distro-model'
 import { useWslDistroList } from './use-wsl-distro-list'
 import { useWslHostServerFilesMissing } from '../../../../runtime/hosts/wsl/use-wsl-hosts-enabled'
 import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
-import { wslHostAddRefusalMessage } from './wsl-host-failure-text'
+import { wslHostAddRefusalMessage } from '@/runtime/hosts/wsl/wsl-host-failure-text'
 import { wslHostAddProgressMessage } from './add-wsl-host-progress-text'
-import { addWslHostDistro } from './add-wsl-host-distro'
+import { addWslHostDistro } from '@/runtime/hosts/wsl/add-wsl-host-distro'
 import { WslHostSetAsideDialog } from '../../../wsl-host-set-aside/WslHostSetAsideDialog'
+import type { WslHostAddResult } from '#shared/remote-runtime/wsl-hosts/wsl-host-types'
 import { runWithFinally } from '@/lib/run-with-finally'
 
 export function AddWslHostDialogBody({
@@ -30,6 +31,7 @@ export function AddWslHostDialogBody({
   const distros = list.distros
   const [chosenDistro, setChosenDistro] = useState(initialDistro ?? '')
   const [error, setError] = useState<string | null>(null)
+  const [refusal, setRefusal] = useState<Extract<WslHostAddResult, { ok: false }> | null>(null)
   const [addingDistro, setAddingDistro] = useState<string | null>(null)
   const [leftoverDistro, setLeftoverDistro] = useState<string | null>(null)
   const [confirmingSetAside, setConfirmingSetAside] = useState(false)
@@ -41,6 +43,10 @@ export function AddWslHostDialogBody({
     : addable.length === 1
       ? addable[0].name
       : ''
+  if (confirmingSetAside && leftoverDistro !== selectedDistro) {
+    // A list refresh took the distro away; confirming would act on another one.
+    setConfirmingSetAside(false)
+  }
 
   // Main names what a long Add waits for (e.g. another install's lock) instead of a bare spinner.
   // Every window hears every Add's progress; only this dialog's distro may change its text.
@@ -61,6 +67,7 @@ export function AddWslHostDialogBody({
       return
     }
     setError(null)
+    setRefusal(null)
     setLeftoverDistro(null)
     setWait(null)
     setAddingDistro(selected.name)
@@ -74,6 +81,7 @@ export function AddWslHostDialogBody({
           })
           if (!result.ok) {
             setError(wslHostAddRefusalMessage(result))
+            setRefusal(result)
             setLeftoverDistro(result.leftoverServerFiles ? selected.name : null)
             if (result.kind === 'distro-stopped') {
               // It stopped after the list was read; the fresh state turns the button into Start and add.
@@ -98,12 +106,14 @@ export function AddWslHostDialogBody({
         refreshing={list.refreshing}
         selectedDistro={selectedDistro}
         error={error ?? list.error}
+        refusal={error ? refusal : null}
         adding={adding}
         addingDetail={adding ? wait : null}
         serverFilesMissing={serverFilesMissing}
         onSelectDistro={(name) => {
           setChosenDistro(name)
           setError(null)
+          setRefusal(null)
         }}
         onRefresh={list.refresh}
         onSubmit={() => void add()}
